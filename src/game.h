@@ -46,12 +46,14 @@ typedef struct {
 
     int    score;
 
-    /* This game ended above the machine's best (see hiscore.h), and while
-       `naming` is set its player is signing it on the results screen. The
+    /* This game ended in the table of best scores (see hiscore.h) as entry
+       `entry_id`, and while `naming` is set its player is signing it on the
+       results screen. The
        name is eight slots with a cursor rather than a string being grown, so
        a controller - which can only step a slot through the alphabet - and a
        keyboard edit the same thing. */
     bool   record;
+    int    entry_id;
     bool   naming;
     char   name[HISCORE_NAME_LEN + 1];
     int    name_cur;      /* 0..HISCORE_NAME_LEN; the last means full  */
@@ -187,7 +189,7 @@ void game_name_commit(Game *g);
    the screen can be captured. Touches no file. */
 void game_name_preview(Game *g);
 
-/* Checks the record's file handling and the signing sequence against a
+/* Checks the score table's file handling and the signing sequence against a
    scratch file. Returns the number of failures; prints a line per check. */
 int game_score_selftest(void);
 

@@ -172,6 +172,7 @@ TUNE_I(EXTRA_MSG_TICKS,  120,  0, 6000,  "ticks the extra-fighter notice stays u
 TUNE_I(HANDOVER_TICKS,   110,  0, 6000,  "ticks PLAYER N READY shows between turns")
 TUNE_I(IDLE_BEFORE_DEMO, 600,  1, 360000, "ticks of nobody home before the demo")
 TUNE_I(DEMO_LENGTH,      1500, 1, 360000, "ticks the demo plays for")
+TUNE_I(SCORES_TICKS,     480,  1, 360000, "ticks the score table shows by itself")
 
 TUNE_SECTION("effects")
 TUNE_I(ENEMY_BLAST_LIFE,  26, 1, 600, "ticks an enemy explosion lasts")

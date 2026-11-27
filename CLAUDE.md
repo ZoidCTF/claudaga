@@ -33,7 +33,8 @@ claudaga --shot x.bmp --players N --at 20000 --autofire --observe --trace
 claudaga --shot x.bmp --stage 12 --stats 4000               wave metrics
 claudaga --shot x.bmp --stage 3 --stats 2500                bonus-round metrics
 claudaga --audiotest                                        expect 22 of 22 loaded
---title --options --paused --shapes --pose --demo --naming  each renders a shot
+--title --options --paused --shapes --pose --demo --naming --scores
+                                                            each renders a shot
 ```
 
 Several wave figures are worst-of-run: one seed is a sample, not a number.

@@ -158,6 +158,7 @@ void game_restart(Game *g)
     g->results        = 0;
     g->results_armed  = false;
     g->record         = false;
+    g->entry_id       = 0;
     g->naming         = false;
 
     fx_reset(&g->fx);
@@ -628,9 +629,9 @@ void game_update(Game *g, const Input *in)
             /* Recorded now, unsigned, and signed on the results screen:
                a game abandoned before the name is entered keeps its score.
                A demo plays for real but does not count. */
-            if (!g->demo && g->score > hiscore_get()->score) {
-                hiscore_set(g->score, "");
-                g->record = true;
+            if (!g->demo) {
+                g->entry_id = hiscore_add(g->score);
+                g->record   = g->entry_id != 0;
             }
         }
         return;
@@ -854,8 +855,13 @@ static void draw_results(Gfx *gfx, const Game *g)
 
     if (!g->record) return;
 
-    const char *best = "NEW HIGH SCORE";
-    font_draw(gfx, (GAME_W - font_width(best)) / 2, y + 54, YELLOW, best);
+    static const char *ORDINAL[HISCORE_COUNT] = {
+        "", "2ND", "3RD", "4TH", "5TH", "6TH", "7TH", "8TH", "9TH", "10TH",
+    };
+    int place = hiscore_place_of(g->entry_id);
+    if (place > 0) snprintf(buf, sizeof buf, "%s BEST SCORE", ORDINAL[place]);
+    else           snprintf(buf, sizeof buf, "NEW HIGH SCORE");
+    font_draw(gfx, (GAME_W - font_width(buf)) / 2, y + 54, YELLOW, buf);
 
     /* The name, twice the size of everything else on the screen. While it is
        being entered each slot sits on a rule and the cursor's rule blinks;
@@ -950,16 +956,15 @@ void game_name_cycle(Game *g, int delta)
     g->name[g->name_cur] = HISCORE_CHARS[(i + n + (delta > 0 ? 1 : -1)) % n];
 }
 
-/* The record is only signed if it is still this game's - and the screen then
-   holds a little longer, so the name is seen standing before it goes. */
+/* The screen holds a little longer afterwards, so the name is seen standing
+   before it goes. */
 static void name_commit(Game *g)
 {
     if (!g->naming) return;
     g->naming = false;
-    if (hiscore_get()->score == g->score) {
-        hiscore_set(g->score, g->name);
+    if (hiscore_sign(g->entry_id, g->name)) {
         snprintf(g->name, sizeof g->name, "%-*s", HISCORE_NAME_LEN,
-                 hiscore_get()->name);
+                 hiscore_entry(hiscore_place_of(g->entry_id))->name);
     }
     g->results       = tune.NAME_SHOWN_TICKS;
     g->results_armed = false;
@@ -1061,7 +1066,7 @@ void game_draw(Gfx *gfx, const Game *g)
         const char *hs = "HIGH SCORE";
         font_draw(gfx, (GAME_W - font_width(hs)) / 2, 2, RED, hs);
         /* The record, or whatever is being scored past it right now. */
-        int best = hiscore_get()->score;
+        int best = hiscore_best();
         if (!g->demo) {
             if (g->score > best)       best = g->score;
             if (g->other_score > best) best = g->other_score;
@@ -1166,6 +1171,13 @@ static void score_file(const char *path, const char *text)
     hiscore_use_file(path);
 }
 
+/* Whether the table's entry at `place` is this score under this name. */
+static bool score_is(int place, int score, const char *name)
+{
+    const HiScore *e = hiscore_entry(place);
+    return e && e->score == score && !strcmp(e->name, name);
+}
+
 /* Takes a game straight to the end of its GAME OVER message with `score`. */
 static void score_finish(Game *g, int score)
 {
@@ -1178,41 +1190,78 @@ static void score_finish(Game *g, int score)
 int game_score_selftest(void)
 {
     const char *path = "scoretest.tmp";
-    const HiScore *hs = hiscore_get();
     s_score_bad = 0;
 
     score_file(path, "19130\n");
-    score_check("a file from before names loads its score",
-                hs->score == 19130 && hs->name[0] == 0);
+    score_check("a file from before names loads as one entry",
+                hiscore_count() == 1 && score_is(0, 19130, ""));
+
+    score_file(path, "23760\nZOID\n");
+    score_check("and so does one from before the table",
+                hiscore_count() == 1 && score_is(0, 23760, "ZOID"));
 
     score_file(path, "not a score\n");
-    score_check("a file that is not a score loads as none", hs->score == 0);
+    score_check("a file that is not a score loads as none", hiscore_count() == 0);
 
     score_file(path, "500\n  zoid k!\tTOO LONG\n");
     score_check("a name is upper-cased, cleaned and cut to eight",
-                hs->score == 500 && !strcmp(hs->name, "ZOID KTO"));
+                score_is(0, 500, "ZOID KTO"));
 
-    hiscore_set(600, "a b  ");
+    /* Twelve entries in no order, each named for its score, one unsigned. */
+    char text[512];
+    int  used = 0;
+    for (int i = 0; i < 12; ++i) {
+        int k = (i * 7) % 12 + 1;
+        used += snprintf(text + used, sizeof text - (size_t)used,
+                         k == 5 ? "%d\n\n" : "%d\nN%d\n", k * 100, k);
+    }
+    score_file(path, text);
+    bool sorted = hiscore_count() == HISCORE_COUNT, paired = sorted;
+    for (int i = 0; sorted && i < HISCORE_COUNT; ++i) {
+        const HiScore *e = hiscore_entry(i);
+        char want[HISCORE_NAME_LEN + 1] = "";
+        if (e->score != 500) snprintf(want, sizeof want, "N%d", e->score / 100);
+        if (e->score != (12 - i) * 100) sorted = false;
+        if (strcmp(e->name, want))      paired = false;
+    }
+    score_check("twelve out of order load as the best ten, sorted", sorted);
+    score_check("and each score keeps its own name", paired);
+
+    score_check("a score level with the tenth does not place",
+                hiscore_place(300) == -1 && hiscore_add(300) == 0 &&
+                hiscore_add(0) == 0);
+    score_check("a tie goes below the score already there",
+                hiscore_place(1200) == 1);
+    int id = hiscore_add(750);
+    score_check("a new score takes its place and the last falls off",
+                hiscore_place_of(id) == 5 && hiscore_count() == HISCORE_COUNT &&
+                score_is(4, 800, "N8") && score_is(6, 700, "N7") &&
+                score_is(9, 400, "N4"));
+    hiscore_sign(id, "a b  ");
     hiscore_use_file(path);
     score_check("a name with a space in it survives the file",
-                hs->score == 600 && !strcmp(hs->name, "A B"));
+                score_is(5, 750, "A B") && score_is(9, 400, "N4"));
 
-    /* Two seats finishing in turn, the first one higher. */
+    /* Two seats finishing in turn, the second above the first. */
     static Game a, b;
     game_init(&a);
     game_init(&b);
+    score_file(path, "1000\nOLD\n");
     score_finish(&a, 2600);
-    score_finish(&b, 1600);
+    score_finish(&b, 3600);
     hiscore_use_file(path);
-    score_check("the second seat does not write over the first's record",
-                hs->score == 2600 && a.record && !b.record);
-    score_check("and the record is unsigned until somebody signs it",
-                hs->name[0] == 0);
+    score_check("both seats' scores go in, neither over the other",
+                hiscore_count() == 3 && a.record && b.record &&
+                score_is(0, 3600, "") && score_is(1, 2600, "") &&
+                score_is(2, 1000, "OLD"));
 
+    /* Read back, the entries have lost their ids; put the seats in again. */
+    score_file(path, "1000\nOLD\n");
+    score_finish(&a, 2600);
+    score_finish(&b, 3600);
     game_show_results(&a);
     game_show_results(&b);
-    score_check("only the record holder is asked for a name",
-                game_naming(&a) && !game_naming(&b));
+    score_check("each is asked for a name", game_naming(&a) && game_naming(&b));
 
     game_name_type(&a, 'X');
     game_name_commit(&a);
@@ -1235,29 +1284,31 @@ int game_score_selftest(void)
     for (int i = 0; i < 4; ++i) game_name_erase(&a);
     game_name_commit(&a);
     hiscore_use_file(path);
-    score_check("a typed, edited name is signed to the record",
-                !game_naming(&a) && hs->score == 2600 &&
-                !strcmp(hs->name, "ZOID"));
+    score_check("the name lands on its own score, wherever that now is",
+                !game_naming(&a) && score_is(1, 2600, "ZOID") &&
+                score_is(0, 3600, "") && score_is(2, 1000, "OLD"));
 
     int waited = 0;
     while (!a.finished && waited < 100000) { game_update(&a, NULL); ++waited; }
     score_check("the results screen then finishes by itself", a.finished);
 
     /* Nobody at the controls: the wait has to end, and keep the score. */
-    score_finish(&b, 3600);
-    game_show_results(&b);
     waited = 0;
     while (!b.finished && waited < 100000) { game_update(&b, NULL); ++waited; }
     hiscore_use_file(path);
     score_check("an unattended entry times out and keeps the score",
                 b.finished && waited <= tune.NAME_IDLE_TICKS +
                                         tune.NAME_SHOWN_TICKS + 1 &&
-                hs->score == 3600 && hs->name[0] == 0);
+                score_is(0, 3600, ""));
 
-    /* A new game by the same seat starts with nothing left over. */
+    score_finish(&a, 0);
+    game_show_results(&a);
+    score_check("a game that scores nothing is not asked",
+                !a.record && !game_naming(&a));
+
     game_restart(&b);
     score_check("a restart clears the record flag and the entry",
-                !b.record && !game_naming(&b));
+                !b.record && b.entry_id == 0 && !game_naming(&b));
 
     remove(path);
     printf("%d failure(s)\n", s_score_bad);

@@ -45,7 +45,8 @@ typedef enum { VIEW_TITLE, VIEW_PLAY, VIEW_SHAPES, VIEW_POSE, VIEW_COUNT,
 
 /* Options has nothing in it yet, so it is reachable from the title rather than
    sitting in the Tab rotation. */
-typedef enum { MENU_ONE, MENU_TWO, MENU_OPTIONS, MENU_QUIT, MENU_COUNT } MenuItem;
+typedef enum { MENU_ONE, MENU_TWO, MENU_SCORES, MENU_OPTIONS, MENU_QUIT,
+               MENU_COUNT } MenuItem;
 
 /* --------------------------------------------------------------- seats */
 
@@ -417,9 +418,9 @@ static void title_draw(Gfx *g, int menu_sel, int tick)
     }
 
     static const char *ITEMS[MENU_COUNT] = { "1 PLAYER", "2 PLAYERS",
-                                             "OPTIONS", "QUIT" };
+                                             "HIGH SCORES", "OPTIONS", "QUIT" };
     for (int i = 0; i < MENU_COUNT; ++i) {
-        float y = 156.0f + i * 19.0f;
+        float y = 150.0f + i * 17.0f;
         bool  on = (i == menu_sel);
         int   x  = (GAME_W - font_width(ITEMS[i])) / 2;
         font_draw(g, x, (int)y, on ? YELLOW : DIM, ITEMS[i]);
@@ -432,8 +433,8 @@ static void title_draw(Gfx *g, int menu_sel, int tick)
     }
 
     /* Whose score there is to beat, which is the reason to press start. */
-    const HiScore *hs = hiscore_get();
-    if (hs->score > 0) {
+    const HiScore *hs = hiscore_entry(0);
+    if (hs) {
         char best[48];
         snprintf(best, sizeof best, hs->name[0] ? "HIGH SCORE  %d  %s"
                                                 : "HIGH SCORE  %d",
@@ -446,6 +447,46 @@ static void title_draw(Gfx *g, int menu_sel, int tick)
         font_draw(g, (GAME_W - font_width(hint)) / 2, GAME_H - 24, CYAN, hint);
     }
     if (TOOLS) font_draw(g, 4, GAME_H - 9, DIM, "TAB TOOLS");
+}
+
+/* The ten best. Rank and score are right-aligned so the digits stack; the top
+   row is the colour the HUD shows it in, and a score just set by one of
+   `marks` blinks, which is how a player finds their own line. */
+static void scores_draw(Gfx *g, const int *marks, bool hint, int tick)
+{
+    game_background_draw(g);
+    const char *h = "HIGH SCORES";
+    font_draw_scaled(g, (GAME_W - font_width_scaled(h, 2.0f)) / 2, 36.0f,
+                     YELLOW, h, 2.0f);
+
+    const int RANK_R = 54, SCORE_R = 126, NAME_X = 142;
+    for (int i = 0; i < HISCORE_COUNT; ++i) {
+        const HiScore *e = hiscore_entry(i);
+        int  y = 76 + i * 16;
+        char buf[16];
+
+        bool mine = false;
+        for (int s = 0; e && s < SEATS; ++s) {
+            if (e->id != 0 && e->id == marks[s]) mine = true;
+        }
+        SDL_Color c = !e ? DIM : (i == 0 ? YELLOW : PALE);
+        if (mine && (tick / 15) % 2) c = CYAN;
+
+        snprintf(buf, sizeof buf, "%d", i + 1);
+        font_draw(g, RANK_R - font_width(buf), y, c, buf);
+        if (!e) {
+            font_draw(g, SCORE_R - font_width("-"), y, c, "-");
+            continue;
+        }
+        snprintf(buf, sizeof buf, "%d", e->score);
+        font_draw(g, SCORE_R - font_width(buf), y, c, buf);
+        font_draw(g, NAME_X, y, c, e->name);
+    }
+
+    if (hint) {
+        const char *back = "ESC BACK";
+        font_draw(g, (GAME_W - font_width(back)) / 2, GAME_H - 40, CYAN, back);
+    }
 }
 
 /* The rows of the options page, in the order they are drawn. */
@@ -640,7 +681,8 @@ static void usage(void)
             "                [--trace] [--shot out.bmp] [--stats N]\n"
             "                [--stage N] [--mute] [--padtest] [--options]\n"
             "                [--audiotest [DIR]] [--paused] [--divedump] [--demo]\n"
-            "                [--naming] [--scoretest] [--nametest]\n"
+            "                [--naming] [--scores] [--scorefile FILE]\n"
+            "                [--scoretest] [--nametest]\n"
             "                [--players 1|2] [--seed N] [--dual] [--chaltrack]\n"
             "                [--icon out.ico]\n"
             "                [--tuning FILE] [--no-tuning] [--write-tuning FILE]\n"
@@ -658,6 +700,15 @@ typedef struct {
     int  menu_sel;
     bool options;
     bool running;
+
+    /* The score table, over the title like the options page. It is opened
+       from the menu and stays until dismissed, or it shows itself - in the
+       attract cycle and after a game that placed - and then `scores_auto`
+       counts it back down. `scores_mark` is the entries to pick out. */
+    bool scores;
+    int  scores_auto;
+    int  scores_mark[SEATS];
+    int  attract;      /* attract turns taken, alternating table and demo */
     int  subject;
 
     int  opt_sel;      /* which row of the options page                   */
@@ -679,6 +730,25 @@ typedef struct {
     Session  *sess;
 } Ui;
 
+static void ui_close_scores(Ui *u)
+{
+    u->scores      = false;
+    u->scores_auto = 0;
+    memset(u->scores_mark, 0, sizeof u->scores_mark);
+}
+
+/* Back on the title after a session: anybody who made the table is shown it,
+   with their line picked out. */
+static void ui_show_placed(Ui *u, const Game *games)
+{
+    for (int i = 0; i < SEATS; ++i) {
+        if (!games[i].record || games[i].entry_id == 0) continue;
+        u->scores_mark[i] = games[i].entry_id;
+        u->scores         = true;
+        u->scores_auto    = tune.SCORES_TICKS;
+    }
+}
+
 /* Everything a changed setting has to touch. Called from one place so that a
    setting cannot be applied in one direction and forgotten in the other -
    loading at startup and adjusting on the page go through the same code. */
@@ -691,6 +761,7 @@ static void ui_apply_settings(Ui *u)
 
 static void ui_up(Ui *u)
 {
+    if (u->scores) return;
     if (u->options)      u->opt_sel  = (u->opt_sel + OPT_COUNT - 1) % OPT_COUNT;
     else if (u->view == VIEW_TITLE) {
         u->menu_sel = (u->menu_sel + MENU_COUNT - 1) % MENU_COUNT;
@@ -699,6 +770,7 @@ static void ui_up(Ui *u)
 
 static void ui_down(Ui *u)
 {
+    if (u->scores) return;
     if (u->options)      u->opt_sel  = (u->opt_sel + 1) % OPT_COUNT;
     else if (u->view == VIEW_TITLE) {
         u->menu_sel = (u->menu_sel + 1) % MENU_COUNT;
@@ -754,12 +826,15 @@ static void ui_confirm(Ui *u)
         return;
     }
     if (u->view != VIEW_TITLE) return;
+    if (u->scores) { ui_close_scores(u); return; }
 
     if (u->menu_sel == MENU_ONE || u->menu_sel == MENU_TWO) {
         session_begin(u->sess, u->menu_sel == MENU_ONE ? 1 : 2);
         u->view = VIEW_PLAY;
         /* The music is settled by the transition below, which owns it for
            every way into play rather than just this one. */
+    } else if (u->menu_sel == MENU_SCORES) {
+        u->scores = true;
     } else if (u->menu_sel == MENU_OPTIONS) {
         u->options = true;
     } else {
@@ -774,6 +849,8 @@ static void ui_back(Ui *u)
 {
     if (u->options) {
         u->options = false;
+    } else if (u->scores) {
+        ui_close_scores(u);
     } else if (u->view != VIEW_TITLE) {
         /* Leaving a paused game unpauses it, or the next one starts frozen
            with nothing on screen to say why. */
@@ -825,6 +902,7 @@ static void ui_name_key(Ui *u, Game *g, const SDL_KeyboardEvent *k)
 static void ui_awake(Ui *u, Game *game)
 {
     u->idle = 0;
+    if (u->scores_auto > 0) ui_close_scores(u);
     if (u->demo > 0) {
         u->demo = 0;
         u->view = VIEW_TITLE;
@@ -982,6 +1060,22 @@ static void nametest_step(NameTest *t, Ui *u, Game *g)
         nt_check(t, g, "Esc keeps what was typed and goes to the title",
                  !game_naming(g) && !strcmp(g->name, "ZOIDX   ") &&
                  u->view == VIEW_TITLE);
+
+        /* The table, from the menu and back. */
+        nt_key(SDLK_DOWN);
+        nt_key(SDLK_DOWN);
+        nt_key(SDLK_RETURN);
+        break;
+    case 9:
+        nt_check(t, g, "the menu opens the score table, to stay",
+                 u->scores && u->scores_auto == 0 && u->view == VIEW_TITLE);
+        nt_key(SDLK_DOWN);
+        nt_key(SDLK_ESCAPE);
+        break;
+    case 10:
+        nt_check(t, g, "Esc closes it and the menu has not moved",
+                 !u->scores && u->view == VIEW_TITLE && u->running &&
+                 u->menu_sel == MENU_SCORES);
         printf("%d failure(s)\n", t->bad);
         if (t->pad) SDL_JoystickClose(t->pad);
         u->running = false;
@@ -994,8 +1088,9 @@ int main(int argc, char **argv)
 {
     const char *shot_path = NULL;
     const char *icon_path = NULL;
-    Ui          ui        = { VIEW_TITLE, MENU_ONE, false, true, 0,
-                              OPT_SFX, false, 0, 0, VIEW_TITLE, NULL, NULL };
+    Ui          ui        = { .view = VIEW_TITLE, .menu_sel = MENU_ONE,
+                              .running = true, .opt_sel = OPT_SFX,
+                              .tab_home = VIEW_TITLE };
     Settings    settings;
     bool        view_set  = false;
     int         scale     = 3;
@@ -1009,6 +1104,7 @@ int main(int argc, char **argv)
     bool        divedump  = false;
     bool        scoretest = false;
     bool        show_naming = false;
+    bool        show_scores = false;
     bool        nametest    = false;
     NameTest    nt          = { 0, 0, -1, NULL, 0, 0 };
     bool        show_options = false;
@@ -1055,6 +1151,8 @@ int main(int argc, char **argv)
         else if (!strcmp(argv[i], "--paused"))  { show_paused  = true; view_set = true; }
         else if (!strcmp(argv[i], "--demo"))    { show_demo    = true; view_set = true; }
         else if (!strcmp(argv[i], "--naming"))  { show_naming  = true; view_set = true; }
+        else if (!strcmp(argv[i], "--scores"))  { show_scores  = true; view_set = true; }
+        else if (!strcmp(argv[i], "--scorefile") && i + 1 < argc) hiscore_use_file(argv[++i]);
         else if (!strcmp(argv[i], "--nametest")) {
             nametest = show_naming = view_set = mute = true;
         }
@@ -1095,6 +1193,7 @@ int main(int argc, char **argv)
     if (show_options) { ui.view = VIEW_TITLE; ui.options = true; }
     if (show_paused)  { ui.view = VIEW_PLAY;  ui.paused  = true; }
     if (show_naming)  { ui.view = VIEW_PLAY; }
+    if (show_scores)  { ui.view = VIEW_TITLE; ui.scores = true; }
 
     if (!view_set && (warmup > 0 || stats > 0)) ui.view = VIEW_PLAY;
     if (ui.subject < 0 || ui.subject >= ARRAY_COUNT(POSE_SUBJECTS)) ui.subject = 0;
@@ -1463,6 +1562,7 @@ int main(int argc, char **argv)
                    exactly what a hang looks like. */
                 if (!ui.paused) {
                     session_tick(&session, &in, true, &ui.view, &ui.menu_sel);
+                    if (ui.view == VIEW_TITLE) ui_show_placed(&ui, games);
                 }
             } else if (ui.view == VIEW_DEMO) {
                 Input hands = demo_input(tick);
@@ -1489,7 +1589,18 @@ int main(int argc, char **argv)
                    the shape tools are places somebody is deliberately looking
                    at something. */
                 if (ui.view == VIEW_TITLE && !ui.options) {
-                    if (++ui.idle >= tune.IDLE_BEFORE_DEMO) ui_start_demo(&ui, game);
+                    if (ui.scores_auto > 0) {
+                        if (--ui.scores_auto == 0) ui_close_scores(&ui);
+                    } else if (!ui.scores && ++ui.idle >= tune.IDLE_BEFORE_DEMO) {
+                        /* The table and the demo take turns. */
+                        ui.idle = 0;
+                        if (ui.attract++ % 2 == 0 && hiscore_count() > 0) {
+                            ui.scores      = true;
+                            ui.scores_auto = tune.SCORES_TICKS;
+                        } else {
+                            ui_start_demo(&ui, game);
+                        }
+                    }
                 } else {
                     ui.idle = 0;
                 }
@@ -1504,6 +1615,9 @@ int main(int argc, char **argv)
 
         gfx_begin_frame(&g);
         if (ui.options)               options_draw(&g, &settings, ui.opt_sel);
+        else if (ui.scores && ui.view == VIEW_TITLE) {
+            scores_draw(&g, ui.scores_mark, ui.scores_auto == 0, tick);
+        }
         else if (ui.view == VIEW_TITLE)  title_draw(&g, ui.menu_sel, tick);
         else if (ui.view == VIEW_PLAY)   game_draw(&g, &games[session.turn]);
         else if (ui.view == VIEW_DEMO)   demo_draw(&g, game, tick);

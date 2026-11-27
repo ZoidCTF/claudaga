@@ -7,7 +7,9 @@
 
 const char HISCORE_CHARS[] = " ABCDEFGHIJKLMNOPQRSTUVWXYZ0123456789-.";
 
-static HiScore s_best;
+static HiScore s_table[HISCORE_COUNT];
+static int     s_count;
+static int     s_next_id = 1;
 static char    s_path[512];
 static bool    s_loaded = false;
 static bool    s_write  = true;
@@ -26,23 +28,60 @@ static void clean_name(char *out, const char *in)
     out[n] = 0;
 }
 
+int hiscore_place(int score)
+{
+    if (score <= 0) return -1;
+    int at = 0;
+    while (at < s_count && s_table[at].score >= score) ++at;
+    return at < HISCORE_COUNT ? at : -1;
+}
+
+/* Opens a gap at the score's place and returns the entry to fill, or NULL. */
+static HiScore *make_room(int score)
+{
+    int at = hiscore_place(score);
+    if (at < 0) return NULL;
+    if (s_count < HISCORE_COUNT) ++s_count;
+    for (int i = s_count - 1; i > at; --i) s_table[i] = s_table[i - 1];
+    memset(&s_table[at], 0, sizeof s_table[at]);
+    s_table[at].score = score;
+    return &s_table[at];
+}
+
+/* Entries are placed one at a time rather than trusted to be in order, so a
+   file somebody edited by hand still comes out sorted and capped. */
 static void read_file(void)
 {
-    s_best.score   = 0;
-    s_best.name[0] = 0;
+    s_count = 0;
     if (!s_path[0]) return;
 
     FILE *f = fopen(s_path, "r");
     if (!f) return;
 
     char line[64];
-    int  v = 0;
-    if (fgets(line, sizeof line, f) && sscanf(line, "%d", &v) == 1 && v > 0) {
-        s_best.score = v;
+    while (fgets(line, sizeof line, f)) {
+        int  v = 0;
+        bool scored = sscanf(line, "%d", &v) == 1;
+
+        char name[HISCORE_NAME_LEN + 1] = "";
         if (fgets(line, sizeof line, f)) {
             line[strcspn(line, "\r\n")] = 0;
-            clean_name(s_best.name, line);
+            clean_name(name, line);
         }
+        HiScore *e = scored ? make_room(v) : NULL;
+        if (e) memcpy(e->name, name, sizeof name);
+    }
+    fclose(f);
+}
+
+static void write_file(void)
+{
+    if (!s_write || !s_path[0]) return;
+
+    FILE *f = fopen(s_path, "w");
+    if (!f) return;
+    for (int i = 0; i < s_count; ++i) {
+        fprintf(f, "%d\n%s\n", s_table[i].score, s_table[i].name);
     }
     fclose(f);
 }
@@ -60,21 +99,46 @@ void hiscore_load(void)
     read_file();
 }
 
-const HiScore *hiscore_get(void)
+int hiscore_count(void)
 {
-    return &s_best;
+    return s_count;
 }
 
-void hiscore_set(int score, const char *name)
+const HiScore *hiscore_entry(int place)
 {
-    s_best.score = score;
-    clean_name(s_best.name, name ? name : "");
-    if (!s_write || !s_path[0]) return;
+    return (place >= 0 && place < s_count) ? &s_table[place] : NULL;
+}
 
-    FILE *f = fopen(s_path, "w");
-    if (!f) return;
-    fprintf(f, "%d\n%s\n", s_best.score, s_best.name);
-    fclose(f);
+int hiscore_best(void)
+{
+    return s_count > 0 ? s_table[0].score : 0;
+}
+
+int hiscore_add(int score)
+{
+    HiScore *e = make_room(score);
+    if (!e) return 0;
+    e->id = s_next_id++;
+    write_file();
+    return e->id;
+}
+
+int hiscore_place_of(int id)
+{
+    if (id == 0) return -1;
+    for (int i = 0; i < s_count; ++i) {
+        if (s_table[i].id == id) return i;
+    }
+    return -1;
+}
+
+bool hiscore_sign(int id, const char *name)
+{
+    int at = hiscore_place_of(id);
+    if (at < 0) return false;
+    clean_name(s_table[at].name, name ? name : "");
+    write_file();
+    return true;
 }
 
 void hiscore_keep_off_disk(void)

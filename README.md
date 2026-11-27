@@ -54,10 +54,13 @@ Runs from anywhere: assets are found relative to the executable through
 `SDL_GetBasePath`, not the working directory. The high score and settings are
 written to `SDL_GetPrefPath`'s directory.
 
-Beating the high score asks for a name of up to eight characters on the results
-screen: type it, or on a controller pick each letter with up and down and move
-with left and right. Enter or A saves it; left alone for thirty seconds it saves
-itself, and the score is kept either way.
+The ten best scores are kept, and shown from HIGH SCORES on the menu. A game
+that makes the table asks for a name of up to eight characters on the results
+screen: type it, or on a controller pick each letter with up and down (hold to
+run through them) and move with left and right. Enter or A saves it; left alone
+for thirty seconds it saves itself, and the score is kept either way.
+`--scorefile FILE` plays against another table, which is the way to try the
+entry without beating a real score.
 
 ## Package
 
@@ -103,7 +106,7 @@ src/
   formation.*   slots, entries, attack curves, the wave's state machine
   fx.*          explosions and score popups
   game.*        the fighter, shots, starfield, collision, scoring, stages
-  hiscore.*     the best score and the name on it, one record for every seat
+  hiscore.*     the ten best scores and their names, one table for every seat
   audio.*       SDL_mixer: effects, music, and the tools that measure them
   input.*       keyboard and controllers, merged into three booleans
   settings.*    volumes and fullscreen, persisted
@@ -128,7 +131,7 @@ the mix actually get verified.
 
 `--shot out.bmp` renders one frame and exits, `--at N` fast-forwards first, and
 `--title` / `--scene` / `--shapes` / `--pose` / `--options` / `--paused` /
-`--demo` / `--naming` choose what it renders. `--stats N` runs the wave headless and reports
+`--demo` / `--naming` / `--scores` choose what it renders. `--stats N` runs the wave headless and reports
 what the stage's difficulty works out to and how it behaved under it; `--trace`
 logs stage handovers, turn changes and the capture chain. `--padtest` drives a
 virtual controller through the input layer and checks what comes out,

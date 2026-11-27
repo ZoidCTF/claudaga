@@ -9,19 +9,20 @@ Updated 2026-11-27. Newest state first; trim entries that stop mattering.
   assets/audio/CREDITS.txt. All regression checks green; no TODOs in the tree.
 - Gameplay is considered tuned and fair by Zoid, ordinary stages included.
   No gameplay work is open.
-- **The high score carries an eight-character name since 2026-11-27**
-  (src/hiscore.*), entered on the results screen by keyboard or controller.
-  Committed locally, not released. `--scoretest` covers the file and the
-  entry; `--nametest` drives the key and pad routing through the real event
-  loop. Nobody has yet signed a score with their own hands.
-- **Tunables are runtime since 2026-11-18**: 85 values live in
+- **A top ten with eight-character names since 2026-11-27** (src/hiscore.*):
+  names are entered on the results screen by keyboard or controller, and the
+  table has its own screen (menu, attract cycle, and after a game that
+  placed). Committed locally, not released. `--scoretest` covers the file
+  and the entry; `--nametest` drives the key, pad and menu routing through
+  the real event loop. The attract turn and the table shown after a game
+  have no headless test.
+- **Tunables are runtime since 2026-11-18**: 86 values live in
   src/tuning.def, overridden by a hot-reloaded tuning.cfg.
 
 ## Open items
 
 1. Binaries are unsigned; SmartScreen warns on the installer. Accepted — README
    tells people to click through. Revisit only if distribution widens.
-2. The record is a single best score, not a table. Nobody has asked for one.
 
 ## Decisions and why (the ones that constrain future work)
 
@@ -30,12 +31,15 @@ Updated 2026-11-27. Newest state first; trim entries that stop mattering.
   trying to end the game for another coin. Do not reopen it unprompted. If it
   ever is: the diver cap is never reached, burst length is the live knob, and
   worst-of metrics need `--seed 0..7`.
-- **One high-score record for the process, not one per seat.** Each seat kept
-  its own copy, and the second to finish wrote a stale one over the first's
-  record. It is saved unsigned at game over and signed afterwards, so leaving
-  mid-name keeps the score; headless, --at, --autofire and --observe runs
-  read it but never write it. Name entry ignores input for NAME_LOCKOUT ticks
-  because confirm is a fire button.
+- **One score table for the process, not one per seat.** Each seat kept its
+  own copy of the best score, and the second to finish wrote a stale one over
+  the first's. A score goes in unsigned at game over and is signed
+  afterwards, so leaving mid-name keeps it; entries are signed by id, never
+  by place, because the next score in moves them. Headless, --at, --autofire
+  and --observe runs read the table but never write it. Name entry ignores
+  input for NAME_LOCKOUT ticks because confirm is a fire button. The file is
+  score and name on alternating lines, which is what makes the two older
+  formats (one score; one score and a name) load as a one-entry table.
 
 - **Fairness is rule-driven, not tuned.** Missiles guarantee 28 ticks of
   warning (time, not height — 44px sounded safe and was a reaction-time trap).
@@ -85,6 +89,7 @@ Updated 2026-11-27. Newest state first; trim entries that stop mattering.
 `--chaltrack` dump bonus flyer positions per tick · `--icon out.ico` ·
 `--players 2` · `--observe` invulnerable · `--trace` state transitions ·
 `--scoretest` · `--nametest` · `--naming` the name-entry screen ·
+`--scores` the table · `--scorefile F` use another score file ·
 `--tuning F` / `--no-tuning` / `--write-tuning F` (runtime tunables, see
 src/tuning.def; a stray tuning.cfg in the cwd changes every run, and the run
 says so on its first lines).
