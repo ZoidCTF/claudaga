@@ -27,6 +27,7 @@ The game is its own test harness — headless flags, no framework. Minimum bar:
 ```
 claudaga --padtest                                          input selftest
 claudaga --scoretest                                        high-score file + name entry
+claudaga --nametest                                         name entry through the event loop
 claudaga --shot x.bmp --players N --at 20000 --autofire --observe --trace
         for N=1,2; grep "starts", every line must say "damaged bosses 0"
 claudaga --shot x.bmp --stage 12 --stats 4000               wave metrics

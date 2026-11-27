@@ -640,7 +640,7 @@ static void usage(void)
             "                [--trace] [--shot out.bmp] [--stats N]\n"
             "                [--stage N] [--mute] [--padtest] [--options]\n"
             "                [--audiotest [DIR]] [--paused] [--divedump] [--demo]\n"
-            "                [--naming] [--scoretest]\n"
+            "                [--naming] [--scoretest] [--nametest]\n"
             "                [--players 1|2] [--seed N] [--dual] [--chaltrack]\n"
             "                [--icon out.ico]\n"
             "                [--tuning FILE] [--no-tuning] [--write-tuning FILE]\n"
@@ -864,6 +864,101 @@ static void ui_next_view(Ui *u)
     }
 }
 
+/* ------------------------------------------------------------ name test */
+
+/* Signs a record through the real event loop: synthetic key and text events
+   and a virtual controller, a step a frame, each step checking what the last
+   one's presses did. The entry itself is covered by --scoretest; this is the
+   routing, which only exists here - that P types a letter instead of pausing,
+   that Start confirms without pausing what comes next. */
+typedef struct {
+    int           frame;
+    int           bad;
+    int           index;
+    SDL_Joystick *pad;
+} NameTest;
+
+static void nt_key(SDL_Keycode sym)
+{
+    SDL_Event e;
+    SDL_zero(e);
+    e.type           = SDL_KEYDOWN;
+    e.key.state      = SDL_PRESSED;
+    e.key.keysym.sym = sym;
+    SDL_PushEvent(&e);
+}
+
+static void nt_text(const char *text)
+{
+    SDL_Event e;
+    SDL_zero(e);
+    e.type = SDL_TEXTINPUT;
+    SDL_strlcpy(e.text.text, text, sizeof e.text.text);
+    SDL_PushEvent(&e);
+}
+
+static void nt_check(NameTest *t, const Game *g, const char *what, bool ok)
+{
+    printf("%-52s %s   (name \"%s\")\n", what, ok ? "ok" : "FAIL", g->name);
+    if (!ok) ++t->bad;
+}
+
+static void nametest_step(NameTest *t, Ui *u, Game *g)
+{
+    switch (t->frame++) {
+    case 0:
+        t->index = SDL_JoystickAttachVirtual(SDL_JOYSTICK_TYPE_GAMECONTROLLER,
+                                             6, 15, 1);
+        break;
+    case 1:
+        t->pad = t->index >= 0 ? SDL_JoystickOpen(t->index) : NULL;
+        nt_check(t, g, "the preview is waiting for a name",
+                 game_naming(g) && !strcmp(g->name, "ZOID    "));
+        nt_key(SDLK_p);
+        nt_text("p");
+        nt_key(SDLK_TAB);
+        break;
+    case 2:
+        nt_check(t, g, "P types a letter and does not pause",
+                 !strcmp(g->name, "ZOIDP   ") && !u->paused);
+        nt_check(t, g, "Tab does not leave for the tools", u->view == VIEW_PLAY);
+        nt_key(SDLK_BACKSPACE);
+        nt_key(SDLK_UP);
+        break;
+    case 3:
+        nt_check(t, g, "backspace erases and up picks a letter",
+                 !strcmp(g->name, "ZOIDA   "));
+        if (t->pad) SDL_JoystickSetVirtualButton(t->pad, SDL_CONTROLLER_BUTTON_DPAD_UP, 1);
+        break;
+    case 4:
+        if (t->pad) SDL_JoystickSetVirtualButton(t->pad, SDL_CONTROLLER_BUTTON_DPAD_UP, 0);
+        nt_check(t, g, "the pad's up picks the next letter",
+                 t->pad && !strcmp(g->name, "ZOIDB   "));
+        if (t->pad) SDL_JoystickSetVirtualButton(t->pad, SDL_CONTROLLER_BUTTON_START, 1);
+        break;
+    case 5:
+        if (t->pad) SDL_JoystickSetVirtualButton(t->pad, SDL_CONTROLLER_BUTTON_START, 0);
+        nt_check(t, g, "Start saves the name and does not pause",
+                 !game_naming(g) && !strcmp(g->name, "ZOIDB   ") && !u->paused);
+
+        /* And again, leaving half way. */
+        game_restart(g);
+        game_name_preview(g);
+        nt_text("x");
+        nt_key(SDLK_ESCAPE);
+        break;
+    case 6:
+        nt_check(t, g, "Esc keeps what was typed and goes to the title",
+                 !game_naming(g) && !strcmp(g->name, "ZOIDX   ") &&
+                 u->view == VIEW_TITLE);
+        printf("%d failure(s)\n", t->bad);
+        if (t->pad) SDL_JoystickClose(t->pad);
+        u->running = false;
+        break;
+    default: break;
+    }
+}
+
 int main(int argc, char **argv)
 {
     const char *shot_path = NULL;
@@ -883,6 +978,8 @@ int main(int argc, char **argv)
     bool        divedump  = false;
     bool        scoretest = false;
     bool        show_naming = false;
+    bool        nametest    = false;
+    NameTest    nt          = { 0, 0, -1, NULL };
     bool        show_options = false;
     bool        show_paused  = false;
     bool        show_demo    = false;
@@ -927,6 +1024,9 @@ int main(int argc, char **argv)
         else if (!strcmp(argv[i], "--paused"))  { show_paused  = true; view_set = true; }
         else if (!strcmp(argv[i], "--demo"))    { show_demo    = true; view_set = true; }
         else if (!strcmp(argv[i], "--naming"))  { show_naming  = true; view_set = true; }
+        else if (!strcmp(argv[i], "--nametest")) {
+            nametest = show_naming = view_set = mute = true;
+        }
         else if (!strcmp(argv[i], "--players") && i + 1 < argc) seats = atoi(argv[++i]);
         else if (!strcmp(argv[i], "--tuning")  && i + 1 < argc) tuning_file = argv[++i];
         else if (!strcmp(argv[i], "--no-tuning"))               tuning_off = true;
@@ -941,13 +1041,18 @@ int main(int argc, char **argv)
        the values in force. A rejected file is fatal to a measurement, which
        would otherwise report on the defaults while looking like a tuned run;
        a person playing gets the defaults and the reason on screen. */
-    bool headless = shot_path || stats > 0 || divedump || padtest || audioreport;
+    bool headless = shot_path || stats > 0 || divedump || padtest ||
+                    audioreport || nametest || scoretest;
     bool tuning_ok = tuning_off || tuning_open(tuning_file);
     if (!tuning_ok && headless) return 1;
 
-    /* A run nobody is playing must not be able to take the record, or blank
-       the name on it. */
-    if (headless) hiscore_keep_off_disk();
+    /* A run nobody is playing, or one that cannot lose, must not be able to
+       take the record or blank the name on it. */
+    if (headless || warmup > 0 || autofire || observe) hiscore_keep_off_disk();
+
+    /* SDL drops pad events for a window that is not in front, and a test
+       started from a script never is. */
+    if (nametest) SDL_SetHint(SDL_HINT_JOYSTICK_ALLOW_BACKGROUND_EVENTS, "1");
 
     /* Fast-forwarding or measuring means the game, not the title: there is
        nothing to advance on a menu, and every capture would otherwise come
@@ -1157,6 +1262,8 @@ int main(int argc, char **argv)
                 banner_alarm = r < 0;
             }
         }
+
+        if (nametest) nametest_step(&nt, &ui, game);
 
         /* Decided once a frame, not per event: Start is confirm and pause
            both, and the pause must not land on the screen the confirm has
@@ -1410,5 +1517,5 @@ int main(int argc, char **argv)
     input_close();
     audio_shutdown();
     gfx_shutdown(&g);
-    return 0;
+    return nt.bad == 0 ? 0 : 1;
 }

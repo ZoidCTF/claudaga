@@ -133,7 +133,8 @@ what the stage's difficulty works out to and how it behaved under it; `--trace`
 logs stage handovers, turn changes and the capture chain. `--padtest` drives a
 virtual controller through the input layer and checks what comes out,
 `--scoretest` checks the high-score file and the name entry against a scratch
-file,
+file, `--nametest` signs a score through the real event loop with synthetic keys
+and a virtual controller,
 `--audiotest` measures every sound, and `--divedump` prints each attack curve as
 a polyline, and `--chaltrack` dumps every bonus-round flyer's position each
 tick for working out off-line whether a round can be cleared. `--stage N`, `--players N`, `--dual`, `--autofire`, `--observe`, `--mute`

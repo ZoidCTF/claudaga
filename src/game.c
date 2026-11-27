@@ -956,9 +956,11 @@ static void name_commit(Game *g)
 {
     if (!g->naming) return;
     g->naming = false;
-    if (hiscore_get()->score == g->score) hiscore_set(g->score, g->name);
-    snprintf(g->name, sizeof g->name, "%-*s", HISCORE_NAME_LEN,
-             hiscore_get()->name);
+    if (hiscore_get()->score == g->score) {
+        hiscore_set(g->score, g->name);
+        snprintf(g->name, sizeof g->name, "%-*s", HISCORE_NAME_LEN,
+                 hiscore_get()->name);
+    }
     g->results       = tune.NAME_SHOWN_TICKS;
     g->results_armed = false;
 }

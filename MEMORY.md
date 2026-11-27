@@ -11,8 +11,9 @@ Updated 2026-11-27. Newest state first; trim entries that stop mattering.
   No gameplay work is open.
 - **The high score carries an eight-character name since 2026-11-27**
   (src/hiscore.*), entered on the results screen by keyboard or controller.
-  Committed locally, not released. Only the Game-level entry has a headless
-  test (`--scoretest`); the key and pad routing in main.c is checked by hand.
+  Committed locally, not released. `--scoretest` covers the file and the
+  entry; `--nametest` drives the key and pad routing through the real event
+  loop. Nobody has yet signed a score with their own hands.
 - **Tunables are runtime since 2026-11-18**: 83 values live in
   src/tuning.def, overridden by a hot-reloaded tuning.cfg.
 
@@ -32,8 +33,9 @@ Updated 2026-11-27. Newest state first; trim entries that stop mattering.
 - **One high-score record for the process, not one per seat.** Each seat kept
   its own copy, and the second to finish wrote a stale one over the first's
   record. It is saved unsigned at game over and signed afterwards, so leaving
-  mid-name keeps the score; headless runs read it but never write it. Name
-  entry ignores input for NAME_LOCKOUT ticks because confirm is a fire button.
+  mid-name keeps the score; headless, --at, --autofire and --observe runs
+  read it but never write it. Name entry ignores input for NAME_LOCKOUT ticks
+  because confirm is a fire button.
 
 - **Fairness is rule-driven, not tuned.** Missiles guarantee 28 ticks of
   warning (time, not height — 44px sounded safe and was a reaction-time trap).
@@ -82,7 +84,7 @@ Updated 2026-11-27. Newest state first; trim entries that stop mattering.
 `--seed N` shift the wave RNG · `--stats N` run headless N ticks and report ·
 `--chaltrack` dump bonus flyer positions per tick · `--icon out.ico` ·
 `--players 2` · `--observe` invulnerable · `--trace` state transitions ·
-`--scoretest` · `--naming` the name-entry screen ·
+`--scoretest` · `--nametest` · `--naming` the name-entry screen ·
 `--tuning F` / `--no-tuning` / `--write-tuning F` (runtime tunables, see
 src/tuning.def; a stray tuning.cfg in the cwd changes every run, and the run
 says so on its first lines).

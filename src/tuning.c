@@ -88,10 +88,12 @@ static void upcase(char *s)
 /* ------------------------------------------------------------ parsing */
 
 /* Rules between two values. Formation's own live beside the code they protect;
-   this one has nowhere better to be. */
+   these have nowhere better to be. */
 static const char *check_rules(const Tuning *t)
 {
     if (t->MENU_RELEASE >= t->MENU_PRESS) return "MENU_RELEASE MUST BE UNDER MENU_PRESS";
+    /* Or the entry gives up on the player before it has started listening. */
+    if (t->NAME_IDLE_TICKS <= t->NAME_LOCKOUT) return "NAME_IDLE_TICKS MUST BE OVER NAME_LOCKOUT";
     return wave_tuning_check(t);
 }
 
