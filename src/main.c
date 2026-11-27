@@ -876,7 +876,19 @@ typedef struct {
     int           bad;
     int           index;
     SDL_Joystick *pad;
+    Uint32        until;    /* the step waits for this, when it is timing a hold */
+    char          was;      /* the letter when the hold was let go */
 } NameTest;
+
+/* How many letters down from `from` the alphabet has to be stepped to reach
+   `to`. */
+static int nt_steps_down(char from, char to)
+{
+    int n = (int)strlen(HISCORE_CHARS);
+    int a = (int)(strchr(HISCORE_CHARS, from) - HISCORE_CHARS);
+    int b = (int)(strchr(HISCORE_CHARS, to)   - HISCORE_CHARS);
+    return (a - b + n) % n;
+}
 
 static void nt_key(SDL_Keycode sym)
 {
@@ -905,6 +917,8 @@ static void nt_check(NameTest *t, const Game *g, const char *what, bool ok)
 
 static void nametest_step(NameTest *t, Ui *u, Game *g)
 {
+    if (SDL_GetTicks() < t->until) return;
+
     switch (t->frame++) {
     case 0:
         t->index = SDL_JoystickAttachVirtual(SDL_JOYSTICK_TYPE_GAMECONTROLLER,
@@ -934,12 +948,29 @@ static void nametest_step(NameTest *t, Ui *u, Game *g)
         if (t->pad) SDL_JoystickSetVirtualButton(t->pad, SDL_CONTROLLER_BUTTON_DPAD_UP, 0);
         nt_check(t, g, "the pad's up picks the next letter",
                  t->pad && !strcmp(g->name, "ZOIDB   "));
+        /* Down, held for a second: the press, the pause, then a run. */
+        if (t->pad) SDL_JoystickSetVirtualButton(t->pad, SDL_CONTROLLER_BUTTON_DPAD_DOWN, 1);
+        t->until = SDL_GetTicks() + 1000;
+        break;
+    case 5: {
+        if (t->pad) SDL_JoystickSetVirtualButton(t->pad, SDL_CONTROLLER_BUTTON_DPAD_DOWN, 0);
+        int steps = nt_steps_down('B', g->name[4]);
+        int most  = 2 + (62 - tune.NAME_REPEAT_DELAY) / tune.NAME_REPEAT_EVERY;
+        printf("  held a second: %d letters\n", steps);
+        nt_check(t, g, "holding down runs through the letters",
+                 steps >= 4 && steps <= most);
+        t->was   = g->name[4];
+        t->until = SDL_GetTicks() + 400;
+        break;
+    }
+    case 6:
+        nt_check(t, g, "and letting go stops it", g->name[4] == t->was);
         if (t->pad) SDL_JoystickSetVirtualButton(t->pad, SDL_CONTROLLER_BUTTON_START, 1);
         break;
-    case 5:
+    case 7:
         if (t->pad) SDL_JoystickSetVirtualButton(t->pad, SDL_CONTROLLER_BUTTON_START, 0);
         nt_check(t, g, "Start saves the name and does not pause",
-                 !game_naming(g) && !strcmp(g->name, "ZOIDB   ") && !u->paused);
+                 !game_naming(g) && g->name[4] == t->was && !u->paused);
 
         /* And again, leaving half way. */
         game_restart(g);
@@ -947,7 +978,7 @@ static void nametest_step(NameTest *t, Ui *u, Game *g)
         nt_text("x");
         nt_key(SDLK_ESCAPE);
         break;
-    case 6:
+    case 8:
         nt_check(t, g, "Esc keeps what was typed and goes to the title",
                  !game_naming(g) && !strcmp(g->name, "ZOIDX   ") &&
                  u->view == VIEW_TITLE);
@@ -979,7 +1010,7 @@ int main(int argc, char **argv)
     bool        scoretest = false;
     bool        show_naming = false;
     bool        nametest    = false;
-    NameTest    nt          = { 0, 0, -1, NULL };
+    NameTest    nt          = { 0, 0, -1, NULL, 0, 0 };
     bool        show_options = false;
     bool        show_paused  = false;
     bool        show_demo    = false;
@@ -1238,6 +1269,7 @@ int main(int argc, char **argv)
     double accum = 0.0;
 
     int  tick      = 0;
+    int  name_held = 0, name_ticks = 0;   /* up or down held during name entry */
     /* Deliberately a value no view has, so the first frame counts as a
        transition. Starting it at ui.view meant a run that opens straight into
        play - --scene, or the headless harness - never ran the transition at
@@ -1412,6 +1444,19 @@ int main(int argc, char **argv)
         while (accum >= STEP) {
             accum -= STEP;
             ++tick;
+
+            /* The press itself has already stepped one letter, as an event.
+               Held on, it waits and then runs, timed here in ticks so that a
+               key and a stick go through the alphabet at the same speed. */
+            int held = naming ? input_held_y() : 0;
+            if (held != name_held) {
+                name_held  = held;
+                name_ticks = 0;
+            } else if (held != 0 && ++name_ticks >= tune.NAME_REPEAT_DELAY &&
+                       (name_ticks - tune.NAME_REPEAT_DELAY) %
+                           tune.NAME_REPEAT_EVERY == 0) {
+                game_name_cycle(signer, -held);
+            }
             if (ui.view == VIEW_PLAY) {
                 /* A paused game is drawn but not stepped - including the
                    starfield, since stars drifting behind a frozen board is

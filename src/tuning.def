@@ -164,6 +164,10 @@ TUNE_I(RESULTS_TICKS,    420,  1, 6000,  "ticks the results screen holds")
 TUNE_I(NAME_LOCKOUT,     40,   0, 600,   "ticks before name entry accepts a press")
 TUNE_I(NAME_IDLE_TICKS,  1800, 1, 360000, "ticks an untouched name entry waits")
 TUNE_I(NAME_SHOWN_TICKS, 150,  1, 6000,  "ticks the results hold once the name is in")
+/* Holding up or down runs through the letters after a pause long enough that
+   a single press stays a single step. */
+TUNE_I(NAME_REPEAT_DELAY, 24,  1, 600,   "ticks up or down is held before letters run")
+TUNE_I(NAME_REPEAT_EVERY, 5,   1, 600,   "then ticks between letters")
 TUNE_I(EXTRA_MSG_TICKS,  120,  0, 6000,  "ticks the extra-fighter notice stays up")
 TUNE_I(HANDOVER_TICKS,   110,  0, 6000,  "ticks PLAYER N READY shows between turns")
 TUNE_I(IDLE_BEFORE_DEMO, 600,  1, 360000, "ticks of nobody home before the demo")

@@ -60,6 +60,11 @@ void input_sample(Input *in);
    this in a loop once a frame. */
 UiAction input_take_ui(void);
 
+/* Whether up (-1) or down (+1) is being held right now, on the arrow keys, a
+   d-pad or a stick. A level, unlike everything input_take_ui hands out: the
+   one place that wants a held direction to repeat times it from this. */
+int input_held_y(void);
+
 /* How many controllers are open, for the options screen to report. */
 int input_pads(void);
 

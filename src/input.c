@@ -233,6 +233,29 @@ void input_sample(Input *in)
     if (in->left && in->right) in->left = in->right = false;
 }
 
+int input_held_y(void)
+{
+    bool up = false, down = false;
+
+    const Uint8 *keys = SDL_GetKeyboardState(NULL);
+    if (keys) {
+        up   = keys[SDL_SCANCODE_UP]   != 0;
+        down = keys[SDL_SCANCODE_DOWN] != 0;
+    }
+
+    /* The stick's state is the one input_sample keeps, so held means the
+       same travel that counted as the press. */
+    for (int i = 0; i < MAX_PADS; ++i) {
+        SDL_GameController *c = s_pad[i];
+        if (!c) continue;
+        if (SDL_GameControllerGetButton(c, SDL_CONTROLLER_BUTTON_DPAD_UP))   up   = true;
+        if (SDL_GameControllerGetButton(c, SDL_CONTROLLER_BUTTON_DPAD_DOWN)) down = true;
+        if (s_menu_dir_y[i] < 0) up   = true;
+        if (s_menu_dir_y[i] > 0) down = true;
+    }
+    return (down ? 1 : 0) - (up ? 1 : 0);
+}
+
 int input_pads(void)
 {
     return s_pads;

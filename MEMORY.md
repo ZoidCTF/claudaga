@@ -14,7 +14,7 @@ Updated 2026-11-27. Newest state first; trim entries that stop mattering.
   Committed locally, not released. `--scoretest` covers the file and the
   entry; `--nametest` drives the key and pad routing through the real event
   loop. Nobody has yet signed a score with their own hands.
-- **Tunables are runtime since 2026-11-18**: 83 values live in
+- **Tunables are runtime since 2026-11-18**: 85 values live in
   src/tuning.def, overridden by a hot-reloaded tuning.cfg.
 
 ## Open items
