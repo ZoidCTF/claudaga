@@ -54,6 +54,11 @@ Runs from anywhere: assets are found relative to the executable through
 `SDL_GetBasePath`, not the working directory. The high score and settings are
 written to `SDL_GetPrefPath`'s directory.
 
+Beating the high score asks for a name of up to eight characters on the results
+screen: type it, or on a controller pick each letter with up and down and move
+with left and right. Enter or A saves it; left alone for thirty seconds it saves
+itself, and the score is kept either way.
+
 ## Package
 
 ```bash
@@ -98,6 +103,7 @@ src/
   formation.*   slots, entries, attack curves, the wave's state machine
   fx.*          explosions and score popups
   game.*        the fighter, shots, starfield, collision, scoring, stages
+  hiscore.*     the best score and the name on it, one record for every seat
   audio.*       SDL_mixer: effects, music, and the tools that measure them
   input.*       keyboard and controllers, merged into three booleans
   settings.*    volumes and fullscreen, persisted
@@ -122,10 +128,12 @@ the mix actually get verified.
 
 `--shot out.bmp` renders one frame and exits, `--at N` fast-forwards first, and
 `--title` / `--scene` / `--shapes` / `--pose` / `--options` / `--paused` /
-`--demo` choose what it renders. `--stats N` runs the wave headless and reports
+`--demo` / `--naming` choose what it renders. `--stats N` runs the wave headless and reports
 what the stage's difficulty works out to and how it behaved under it; `--trace`
 logs stage handovers, turn changes and the capture chain. `--padtest` drives a
 virtual controller through the input layer and checks what comes out,
+`--scoretest` checks the high-score file and the name entry against a scratch
+file,
 `--audiotest` measures every sound, and `--divedump` prints each attack curve as
 a polyline, and `--chaltrack` dumps every bonus-round flyer's position each
 tick for working out off-line whether a round can be cleared. `--stage N`, `--players N`, `--dual`, `--autofire`, `--observe`, `--mute`

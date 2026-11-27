@@ -158,6 +158,12 @@ TUNE_I(STAGE_PAUSE,      120,  0, 6000,  "ticks between a cleared stage and the 
 TUNE_I(GAME_OVER_TICKS,  240,  1, 6000,  "ticks GAME OVER holds")
 /* Long enough to read four lines without hurrying; fire cuts it short. */
 TUNE_I(RESULTS_TICKS,    420,  1, 6000,  "ticks the results screen holds")
+/* Signing a record. The lockout is there because confirm is a fire button and
+   the player was firing when they died; the idle limit because a wait on a
+   person has to be able to end. */
+TUNE_I(NAME_LOCKOUT,     40,   0, 600,   "ticks before name entry accepts a press")
+TUNE_I(NAME_IDLE_TICKS,  1800, 1, 360000, "ticks an untouched name entry waits")
+TUNE_I(NAME_SHOWN_TICKS, 150,  1, 6000,  "ticks the results hold once the name is in")
 TUNE_I(EXTRA_MSG_TICKS,  120,  0, 6000,  "ticks the extra-fighter notice stays up")
 TUNE_I(HANDOVER_TICKS,   110,  0, 6000,  "ticks PLAYER N READY shows between turns")
 TUNE_I(IDLE_BEFORE_DEMO, 600,  1, 360000, "ticks of nobody home before the demo")

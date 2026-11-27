@@ -5,6 +5,7 @@
 #include "formation.h"
 #include "fx.h"
 #include "input.h"
+#include "hiscore.h"
 
 /* The playable scene: the starfield, the fighter and its shots, the attack
  * wave, and everything that happens when those things touch. It owns the
@@ -45,9 +46,17 @@ typedef struct {
 
     int    score;
 
-    /* The best score this machine has seen. Kept out of game_restart so it
-       survives a new game, and written to disk so it survives the process. */
-    int    high_score;
+    /* This game ended above the machine's best (see hiscore.h), and while
+       `naming` is set its player is signing it on the results screen. The
+       name is eight slots with a cursor rather than a string being grown, so
+       a controller - which can only step a slot through the alphabet - and a
+       keyboard edit the same thing. */
+    bool   record;
+    bool   naming;
+    char   name[HISCORE_NAME_LEN + 1];
+    int    name_cur;      /* 0..HISCORE_NAME_LEN; the last means full  */
+    int    name_idle;     /* ticks since the name was last touched     */
+    int    name_lock;     /* ticks before the first press is accepted  */
 
     /* Score at which the next spare fighter is awarded. */
     int    next_life;
@@ -158,6 +167,29 @@ bool game_turn_settled(const Game *g);
    board has been packed away, so the numbers land on an empty sky rather than
    over a formation that is still standing there. */
 void game_show_results(Game *g);
+
+/* Signing a record. The results screen waits while game_naming is true, and
+   whoever owns the keyboard and the pads passes the edits in. Typing fills
+   the slot under the cursor and steps on; cycling steps that slot through
+   HISCORE_CHARS, which is all a controller can do. Nothing is accepted for
+   the first moments, because the buttons that confirm are the buttons that
+   fire and the player was firing when they died. Left alone long enough the
+   name is committed as it stands - a wait on a person is a wait that might
+   never end. */
+bool game_naming(const Game *g);
+void game_name_type(Game *g, char c);
+void game_name_erase(Game *g);
+void game_name_move(Game *g, int delta);
+void game_name_cycle(Game *g, int delta);
+void game_name_commit(Game *g);
+
+/* Puts a game on the results screen part-way through signing a record, so
+   the screen can be captured. Touches no file. */
+void game_name_preview(Game *g);
+
+/* Checks the record's file handling and the signing sequence against a
+   scratch file. Returns the number of failures; prints a line per check. */
+int game_score_selftest(void);
 
 /* Makes the music match the stage this game is sitting on, whatever was
    playing before. Idempotent, and safe to call from anywhere that changes

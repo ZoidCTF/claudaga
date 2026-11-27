@@ -2,6 +2,8 @@
 #include "audio.h"
 #include "font.h"
 
+static void name_commit(Game *g);
+
 #include <math.h>
 #include <stdio.h>
 #include <stdlib.h>
@@ -106,45 +108,6 @@ static void trace_new_wave(const Game *g)
            g->tick, g->stage, damaged, live_shots, enemy_shots);
 }
 
-/* The high score outlives the process, and is the only file this game touches.
-   It goes wherever SDL says user data belongs rather than next to the
-   executable, which is often somewhere unwritable - and every failure here is
-   silent on purpose: a game that will not start because it could not read a
-   high score would be a worse game than one that forgets. */
-static void highscore_path(char *out, size_t n)
-{
-    char *pref = SDL_GetPrefPath("Claudaga", "Claudaga");
-    if (!pref) { out[0] = 0; return; }
-    snprintf(out, n, "%shighscore", pref);
-    SDL_free(pref);
-}
-
-static int highscore_load(void)
-{
-    char path[512];
-    highscore_path(path, sizeof path);
-    if (!path[0]) return 0;
-
-    FILE *f = fopen(path, "r");
-    if (!f) return 0;
-    int v = 0;
-    if (fscanf(f, "%d", &v) != 1) v = 0;
-    fclose(f);
-    return v > 0 ? v : 0;
-}
-
-static void highscore_save(int v)
-{
-    char path[512];
-    highscore_path(path, sizeof path);
-    if (!path[0]) return;
-
-    FILE *f = fopen(path, "w");
-    if (!f) return;
-    fprintf(f, "%d\n", v);
-    fclose(f);
-}
-
 void game_init(Game *g)
 {
     memset(g, 0, sizeof *g);
@@ -158,10 +121,7 @@ void game_init(Game *g)
     game_restart(g);
     g->quiet = false;
 
-    /* After game_restart rather than before: a restart is a new game, not a
-       new machine, so it leaves the high score alone - which means this is the
-       one place it can be set. */
-    g->high_score = highscore_load();
+    hiscore_load();
 }
 
 void game_restart(Game *g)
@@ -197,6 +157,8 @@ void game_restart(Game *g)
     g->shots_hit      = 0;
     g->results        = 0;
     g->results_armed  = false;
+    g->record         = false;
+    g->naming         = false;
 
     fx_reset(&g->fx);
     start_stage(g);
@@ -378,9 +340,6 @@ static void add_score(Game *g, int n)
                    g->tick, g->score, g->player.lives - 1, g->next_life);
         }
     }
-
-    /* A demo plays for real but does not count. */
-    if (!g->demo && g->score > g->high_score) g->high_score = g->score;
 }
 
 static void collide_shots(Game *g)
@@ -666,7 +625,13 @@ void game_update(Game *g, const Input *in)
 
         if (--g->game_over == 0) {
             g->over = true;
-            if (!g->demo) highscore_save(g->high_score);
+            /* Recorded now, unsigned, and signed on the results screen:
+               a game abandoned before the name is entered keeps its score.
+               A demo plays for real but does not count. */
+            if (!g->demo && g->score > hiscore_get()->score) {
+                hiscore_set(g->score, "");
+                g->record = true;
+            }
         }
         return;
     }
@@ -691,6 +656,12 @@ void game_update(Game *g, const Input *in)
        what a player is doing at that moment - would skip the screen before it
        had drawn a single frame. */
     if (g->results > 0) {
+        if (g->naming) {
+            if (g->name_lock > 0) --g->name_lock;
+            if (++g->name_idle >= tune.NAME_IDLE_TICKS) name_commit(g);
+            return;
+        }
+
         bool firing = in && in->fire;
         if (!firing) g->results_armed = true;
         else if (g->results_armed) g->results = 1;
@@ -881,9 +852,36 @@ static void draw_results(Gfx *gfx, const Game *g)
     snprintf(buf, sizeof buf, "SCORE %d", g->score);
     font_draw(gfx, (GAME_W - font_width(buf)) / 2, y + 40, WHITE, buf);
 
-    if (g->score >= g->high_score && g->score > 0) {
-        const char *best = "NEW HIGH SCORE";
-        font_draw(gfx, (GAME_W - font_width(best)) / 2, y + 54, YELLOW, best);
+    if (!g->record) return;
+
+    const char *best = "NEW HIGH SCORE";
+    font_draw(gfx, (GAME_W - font_width(best)) / 2, y + 54, YELLOW, best);
+
+    /* The name, twice the size of everything else on the screen. While it is
+       being entered each slot sits on a rule and the cursor's rule blinks;
+       once it is in, the rules go and the name stands by itself. */
+    const float S  = 2.0f;
+    const float x0 = (GAME_W - (HISCORE_NAME_LEN * FONT_ADVANCE - 1) * S) * 0.5f;
+    const float ny = (float)(y + 88);
+
+    if (g->naming) {
+        const char *ask = "ENTER YOUR NAME";
+        font_draw(gfx, (GAME_W - font_width(ask)) / 2, y + 72, CYAN, ask);
+    }
+    for (int i = 0; i < HISCORE_NAME_LEN; ++i) {
+        float x = x0 + (float)i * FONT_ADVANCE * S;
+        char one[2] = { g->name[i], 0 };
+        font_draw_scaled(gfx, x, ny, WHITE, one, S);
+        if (!g->naming) continue;
+        bool here = (i == g->name_cur);
+        if (here && (g->tick / 15) % 2) continue;
+        font_draw_scaled(gfx, x, ny + 4.0f, here ? YELLOW : DIM, "_", S);
+    }
+    if (g->naming) {
+        const char *k1 = "TYPE IT, OR PICK WITH UP AND DOWN";
+        const char *k2 = "ENTER OR A TO SAVE";
+        font_draw(gfx, (GAME_W - font_width(k1)) / 2, y + 118, DIM, k1);
+        font_draw(gfx, (GAME_W - font_width(k2)) / 2, y + 130, DIM, k2);
     }
 }
 
@@ -892,6 +890,93 @@ void game_show_results(Game *g)
     if (g->results > 0 || g->finished) return;
     g->results       = tune.RESULTS_TICKS;
     g->results_armed = false;
+
+    if (g->record) {
+        g->naming    = true;
+        g->name_cur  = 0;
+        g->name_idle = 0;
+        g->name_lock = tune.NAME_LOCKOUT;
+        memset(g->name, ' ', HISCORE_NAME_LEN);
+        g->name[HISCORE_NAME_LEN] = 0;
+    }
+}
+
+bool game_naming(const Game *g)
+{
+    return g->naming;
+}
+
+/* True when an edit may land, and counts as the player still being there. */
+static bool name_touch(Game *g)
+{
+    if (!g->naming || g->name_lock > 0) return false;
+    g->name_idle = 0;
+    return true;
+}
+
+void game_name_type(Game *g, char c)
+{
+    if (c >= 'a' && c <= 'z') c = (char)(c - 'a' + 'A');
+    if (c == 0 || !strchr(HISCORE_CHARS, c)) return;
+    if (!name_touch(g) || g->name_cur >= HISCORE_NAME_LEN) return;
+    g->name[g->name_cur++] = c;
+}
+
+void game_name_erase(Game *g)
+{
+    if (!name_touch(g) || g->name_cur == 0) return;
+    g->name[--g->name_cur] = ' ';
+}
+
+/* Only as far as the last slot: past it is where typing ends up, and from
+   there a controller would have nothing under the cursor to change. */
+void game_name_move(Game *g, int delta)
+{
+    if (!name_touch(g)) return;
+    int at = g->name_cur + (delta > 0 ? 1 : -1);
+    if (at < 0) at = 0;
+    if (at > HISCORE_NAME_LEN - 1) at = HISCORE_NAME_LEN - 1;
+    g->name_cur = at;
+}
+
+void game_name_cycle(Game *g, int delta)
+{
+    if (!name_touch(g)) return;
+    if (g->name_cur >= HISCORE_NAME_LEN) g->name_cur = HISCORE_NAME_LEN - 1;
+
+    int         n  = (int)strlen(HISCORE_CHARS);
+    const char *at = strchr(HISCORE_CHARS, g->name[g->name_cur]);
+    int         i  = at ? (int)(at - HISCORE_CHARS) : 0;
+    g->name[g->name_cur] = HISCORE_CHARS[(i + n + (delta > 0 ? 1 : -1)) % n];
+}
+
+/* The record is only signed if it is still this game's - and the screen then
+   holds a little longer, so the name is seen standing before it goes. */
+static void name_commit(Game *g)
+{
+    if (!g->naming) return;
+    g->naming = false;
+    if (hiscore_get()->score == g->score) hiscore_set(g->score, g->name);
+    snprintf(g->name, sizeof g->name, "%-*s", HISCORE_NAME_LEN,
+             hiscore_get()->name);
+    g->results       = tune.NAME_SHOWN_TICKS;
+    g->results_armed = false;
+}
+
+void game_name_commit(Game *g)
+{
+    if (name_touch(g)) name_commit(g);
+}
+
+void game_name_preview(Game *g)
+{
+    g->score       = 31460;
+    g->shots_fired = 412;
+    g->shots_hit   = 287;
+    g->record      = true;
+    game_show_results(g);
+    g->name_lock = 0;
+    for (const char *p = "ZOID"; *p; ++p) game_name_type(g, *p);
 }
 
 bool game_turn_settled(const Game *g)
@@ -973,7 +1058,13 @@ void game_draw(Gfx *gfx, const Game *g)
     {
         const char *hs = "HIGH SCORE";
         font_draw(gfx, (GAME_W - font_width(hs)) / 2, 2, RED, hs);
-        snprintf(buf, sizeof buf, "%d", g->high_score);
+        /* The record, or whatever is being scored past it right now. */
+        int best = hiscore_get()->score;
+        if (!g->demo) {
+            if (g->score > best)       best = g->score;
+            if (g->other_score > best) best = g->other_score;
+        }
+        snprintf(buf, sizeof buf, "%d", best);
         font_draw(gfx, (GAME_W - font_width(buf)) / 2, 10, YELLOW, buf);
     }
 
@@ -1054,4 +1145,119 @@ void game_draw(Gfx *gfx, const Game *g)
             font_draw(gfx, (GAME_W - font_width(msg)) / 2, GAME_H / 2 - 4, CYAN, msg);
         }
     }
+}
+
+/* ------------------------------------------------------------ self test */
+
+static int s_score_bad;
+
+static void score_check(const char *what, bool ok)
+{
+    printf("%-58s %s\n", what, ok ? "ok" : "FAIL");
+    if (!ok) ++s_score_bad;
+}
+
+static void score_file(const char *path, const char *text)
+{
+    FILE *f = fopen(path, "w");
+    if (f) { fputs(text, f); fclose(f); }
+    hiscore_use_file(path);
+}
+
+/* Takes a game straight to the end of its GAME OVER message with `score`. */
+static void score_finish(Game *g, int score)
+{
+    game_restart(g);
+    g->score     = score;
+    g->game_over = 1;
+    game_update(g, NULL);
+}
+
+int game_score_selftest(void)
+{
+    const char *path = "scoretest.tmp";
+    const HiScore *hs = hiscore_get();
+    s_score_bad = 0;
+
+    score_file(path, "19130\n");
+    score_check("a file from before names loads its score",
+                hs->score == 19130 && hs->name[0] == 0);
+
+    score_file(path, "not a score\n");
+    score_check("a file that is not a score loads as none", hs->score == 0);
+
+    score_file(path, "500\n  zoid k!\tTOO LONG\n");
+    score_check("a name is upper-cased, cleaned and cut to eight",
+                hs->score == 500 && !strcmp(hs->name, "ZOID KTO"));
+
+    hiscore_set(600, "a b  ");
+    hiscore_use_file(path);
+    score_check("a name with a space in it survives the file",
+                hs->score == 600 && !strcmp(hs->name, "A B"));
+
+    /* Two seats finishing in turn, the first one higher. */
+    static Game a, b;
+    game_init(&a);
+    game_init(&b);
+    score_finish(&a, 2600);
+    score_finish(&b, 1600);
+    hiscore_use_file(path);
+    score_check("the second seat does not write over the first's record",
+                hs->score == 2600 && a.record && !b.record);
+    score_check("and the record is unsigned until somebody signs it",
+                hs->name[0] == 0);
+
+    game_show_results(&a);
+    game_show_results(&b);
+    score_check("only the record holder is asked for a name",
+                game_naming(&a) && !game_naming(&b));
+
+    game_name_type(&a, 'X');
+    game_name_commit(&a);
+    score_check("nothing is accepted during the lockout",
+                game_naming(&a) && a.name[0] == ' ');
+
+    for (int i = 0; i <= tune.NAME_LOCKOUT; ++i) game_update(&a, NULL);
+    for (const char *p = "zoyd"; *p; ++p) game_name_type(&a, *p);
+    game_name_erase(&a);
+    game_name_erase(&a);
+    game_name_cycle(&a, +1);            /* blank -> A */
+    game_name_cycle(&a, -1);            /* and back   */
+    game_name_cycle(&a, -1);            /* blank -> . */
+    game_name_move(&a, +1);
+    game_name_move(&a, -1);
+    game_name_type(&a, 'i');            /* over the dot */
+    game_name_type(&a, 'd');
+    for (int i = 0; i < 12; ++i) game_name_type(&a, '9');
+    score_check("typing stops at eight", !strcmp(a.name, "ZOID9999"));
+    for (int i = 0; i < 4; ++i) game_name_erase(&a);
+    game_name_commit(&a);
+    hiscore_use_file(path);
+    score_check("a typed, edited name is signed to the record",
+                !game_naming(&a) && hs->score == 2600 &&
+                !strcmp(hs->name, "ZOID"));
+
+    int waited = 0;
+    while (!a.finished && waited < 100000) { game_update(&a, NULL); ++waited; }
+    score_check("the results screen then finishes by itself", a.finished);
+
+    /* Nobody at the controls: the wait has to end, and keep the score. */
+    score_finish(&b, 3600);
+    game_show_results(&b);
+    waited = 0;
+    while (!b.finished && waited < 100000) { game_update(&b, NULL); ++waited; }
+    hiscore_use_file(path);
+    score_check("an unattended entry times out and keeps the score",
+                b.finished && waited <= tune.NAME_IDLE_TICKS +
+                                        tune.NAME_SHOWN_TICKS + 1 &&
+                hs->score == 3600 && hs->name[0] == 0);
+
+    /* A new game by the same seat starts with nothing left over. */
+    game_restart(&b);
+    score_check("a restart clears the record flag and the entry",
+                !b.record && !game_naming(&b));
+
+    remove(path);
+    printf("%d failure(s)\n", s_score_bad);
+    return s_score_bad;
 }

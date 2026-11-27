@@ -1,29 +1,39 @@
 # Claudaga — project state
 
-Updated 2026-08-26. Newest state first; trim entries that stop mattering.
+Updated 2026-11-27. Newest state first; trim entries that stop mattering.
 
 ## Where things stand
 
 - **v1.0.2 released, repo public**, zlib licence (Zoid Kirsch and contributors;
   Vincent Janelle contributed the GitHub Actions workflows). Audio is CC0 with
   assets/audio/CREDITS.txt. All regression checks green; no TODOs in the tree.
-- Gameplay is considered tuned and fair by Zoid through the bonus rounds and
-  the fly-in. One deliberate deferral remains (below).
-- **Tunables are runtime since 2026-11-18**: 80 former #defines live in
-  src/tuning.def, overridden by a hot-reloaded tuning.cfg. Meant to serve
-  open item 1 — tune live, then measure with --stats on the same file.
+- Gameplay is considered tuned and fair by Zoid, ordinary stages included.
+  No gameplay work is open.
+- **The high score carries an eight-character name since 2026-11-27**
+  (src/hiscore.*), entered on the results screen by keyboard or controller.
+  Committed locally, not released. Only the Game-level entry has a headless
+  test (`--scoretest`); the key and pad routing in main.c is checked by hand.
+- **Tunables are runtime since 2026-11-18**: 83 values live in
+  src/tuning.def, overridden by a hot-reloaded tuning.cfg.
 
 ## Open items
 
-1. **Ordinary-stage difficulty pass** — deferred by Zoid, never done. Known
-   facts for whoever picks it up: the ramp flattens at stage 16 (16 and 24 are
-   identical); the diver cap is never reached, so it is not a live knob —
-   burst length is; sample with `--seed 0..7`, worst-of metrics lie on one run.
-2. Binaries are unsigned; SmartScreen warns on the installer. Accepted — README
+1. Binaries are unsigned; SmartScreen warns on the installer. Accepted — README
    tells people to click through. Revisit only if distribution widens.
-3. High-score initials deliberately skipped; a single best score is recorded.
+2. The record is a single best score, not a table. Nobody has asked for one.
 
 ## Decisions and why (the ones that constrain future work)
+
+- **No ordinary-stage difficulty pass** (Zoid, 2026-11-27): the play is fine
+  and the ramp flattening at stage 16 is accepted — this is not a cabinet
+  trying to end the game for another coin. Do not reopen it unprompted. If it
+  ever is: the diver cap is never reached, burst length is the live knob, and
+  worst-of metrics need `--seed 0..7`.
+- **One high-score record for the process, not one per seat.** Each seat kept
+  its own copy, and the second to finish wrote a stale one over the first's
+  record. It is saved unsigned at game over and signed afterwards, so leaving
+  mid-name keeps the score; headless runs read it but never write it. Name
+  entry ignores input for NAME_LOCKOUT ticks because confirm is a fire button.
 
 - **Fairness is rule-driven, not tuned.** Missiles guarantee 28 ticks of
   warning (time, not height — 44px sounded safe and was a reaction-time trap).
@@ -72,6 +82,7 @@ Updated 2026-08-26. Newest state first; trim entries that stop mattering.
 `--seed N` shift the wave RNG · `--stats N` run headless N ticks and report ·
 `--chaltrack` dump bonus flyer positions per tick · `--icon out.ico` ·
 `--players 2` · `--observe` invulnerable · `--trace` state transitions ·
+`--scoretest` · `--naming` the name-entry screen ·
 `--tuning F` / `--no-tuning` / `--write-tuning F` (runtime tunables, see
 src/tuning.def; a stray tuning.cfg in the cwd changes every run, and the run
 says so on its first lines).

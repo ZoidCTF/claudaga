@@ -431,6 +431,16 @@ static void title_draw(Gfx *g, int menu_sel, int tick)
         }
     }
 
+    /* Whose score there is to beat, which is the reason to press start. */
+    const HiScore *hs = hiscore_get();
+    if (hs->score > 0) {
+        char best[48];
+        snprintf(best, sizeof best, hs->name[0] ? "HIGH SCORE  %d  %s"
+                                                : "HIGH SCORE  %d",
+                 hs->score, hs->name);
+        font_draw(g, (GAME_W - font_width(best)) / 2, 240, PALE, best);
+    }
+
     if ((tick / 30) % 2 == 0) {
         const char *hint = "ARROWS SELECT   ENTER CONFIRM";
         font_draw(g, (GAME_W - font_width(hint)) / 2, GAME_H - 24, CYAN, hint);
@@ -630,6 +640,7 @@ static void usage(void)
             "                [--trace] [--shot out.bmp] [--stats N]\n"
             "                [--stage N] [--mute] [--padtest] [--options]\n"
             "                [--audiotest [DIR]] [--paused] [--divedump] [--demo]\n"
+            "                [--naming] [--scoretest]\n"
             "                [--players 1|2] [--seed N] [--dual] [--chaltrack]\n"
             "                [--icon out.ico]\n"
             "                [--tuning FILE] [--no-tuning] [--write-tuning FILE]\n"
@@ -771,6 +782,42 @@ static void ui_back(Ui *u)
     }
 }
 
+/* The keyboard while a record is being signed. Letters arrive as text; these
+   are the keys that are not letters. Everything else is swallowed - P must
+   not pause, and Tab must not wander off to the tools, in the middle of a
+   name. Only backspace repeats when held. */
+static void ui_name_key(Ui *u, Game *g, const SDL_KeyboardEvent *k)
+{
+    if (k->keysym.sym == SDLK_BACKSPACE) { game_name_erase(g); return; }
+    if (k->repeat) return;
+
+    switch (k->keysym.sym) {
+    case SDLK_LEFT:   game_name_move(g, -1);   break;
+    case SDLK_RIGHT:  game_name_move(g, +1);   break;
+    case SDLK_UP:     game_name_cycle(g, +1);  break;
+    case SDLK_DOWN:   game_name_cycle(g, -1);  break;
+    case SDLK_RETURN:
+    case SDLK_KP_ENTER:
+        if (k->keysym.mod & KMOD_ALT) {
+            u->set->fullscreen = !u->set->fullscreen;
+            ui_apply_settings(u);
+        } else {
+            game_name_commit(g);
+        }
+        break;
+    case SDLK_F11:
+        u->set->fullscreen = !u->set->fullscreen;
+        ui_apply_settings(u);
+        break;
+    /* Leaving keeps what has been typed so far. */
+    case SDLK_ESCAPE:
+        game_name_commit(g);
+        ui_back(u);
+        break;
+    default: break;
+    }
+}
+
 /* Anything at all from a person cancels the attract cycle and resets the wait.
    It is deliberately not "a key that means something": on an arcade cabinet
    the demo stops the instant a coin goes in, and here the equivalent is any
@@ -834,6 +881,8 @@ int main(int argc, char **argv)
     bool        mute      = false;
     bool        padtest   = false;
     bool        divedump  = false;
+    bool        scoretest = false;
+    bool        show_naming = false;
     bool        show_options = false;
     bool        show_paused  = false;
     bool        show_demo    = false;
@@ -869,6 +918,7 @@ int main(int argc, char **argv)
         else if (!strcmp(argv[i], "--mute"))                     mute = true;
         else if (!strcmp(argv[i], "--padtest"))                  padtest = true;
         else if (!strcmp(argv[i], "--divedump"))                 divedump = true;
+        else if (!strcmp(argv[i], "--scoretest"))                scoretest = true;
         else if (!strcmp(argv[i], "--audiotest")) {
             audioreport = true;
             if (i + 1 < argc && argv[i + 1][0] != 0x2D) audiodir = argv[++i];
@@ -876,6 +926,7 @@ int main(int argc, char **argv)
         else if (!strcmp(argv[i], "--options")) { show_options = true; view_set = true; }
         else if (!strcmp(argv[i], "--paused"))  { show_paused  = true; view_set = true; }
         else if (!strcmp(argv[i], "--demo"))    { show_demo    = true; view_set = true; }
+        else if (!strcmp(argv[i], "--naming"))  { show_naming  = true; view_set = true; }
         else if (!strcmp(argv[i], "--players") && i + 1 < argc) seats = atoi(argv[++i]);
         else if (!strcmp(argv[i], "--tuning")  && i + 1 < argc) tuning_file = argv[++i];
         else if (!strcmp(argv[i], "--no-tuning"))               tuning_off = true;
@@ -894,6 +945,10 @@ int main(int argc, char **argv)
     bool tuning_ok = tuning_off || tuning_open(tuning_file);
     if (!tuning_ok && headless) return 1;
 
+    /* A run nobody is playing must not be able to take the record, or blank
+       the name on it. */
+    if (headless) hiscore_keep_off_disk();
+
     /* Fast-forwarding or measuring means the game, not the title: there is
        nothing to advance on a menu, and every capture would otherwise come
        back as a picture of the title screen. */
@@ -903,6 +958,7 @@ int main(int argc, char **argv)
        person clicking through the menu. */
     if (show_options) { ui.view = VIEW_TITLE; ui.options = true; }
     if (show_paused)  { ui.view = VIEW_PLAY;  ui.paused  = true; }
+    if (show_naming)  { ui.view = VIEW_PLAY; }
 
     if (!view_set && (warmup > 0 || stats > 0)) ui.view = VIEW_PLAY;
     if (ui.subject < 0 || ui.subject >= ARRAY_COUNT(POSE_SUBJECTS)) ui.subject = 0;
@@ -910,6 +966,7 @@ int main(int argc, char **argv)
     /* Before the window: the self test wants SDL up but has nothing to draw,
        and opening a window it would immediately close is noise. */
     if (divedump) { wave_dump_dives(); return 0; }
+    if (scoretest) return game_score_selftest() == 0 ? 0 : 1;
 
     if (padtest) {
         if (SDL_Init(SDL_INIT_EVENTS) < 0) {
@@ -953,6 +1010,10 @@ int main(int argc, char **argv)
        so the file is there to be edited and the save path is exercised by
        every first run rather than only by someone opening the options page. */
     if (!settings_load(&settings)) settings_save(&settings);
+
+    /* A name is typed as text rather than read off key codes, so the layout
+       and the shift key are the system's business. */
+    SDL_StartTextInput();
     ui.set = &settings;
     ui.gfx = &g;
 
@@ -1027,6 +1088,8 @@ int main(int argc, char **argv)
         games[i].trace           = trace;
     }
 
+    if (show_naming) game_name_preview(game);
+
     /* --stats exercises the wave on its own rather than the whole game: who
        attacks and how often is a property of the wave, and letting the fighter
        die mid-run would restart it and skew the tally. */
@@ -1095,6 +1158,13 @@ int main(int argc, char **argv)
             }
         }
 
+        /* Decided once a frame, not per event: Start is confirm and pause
+           both, and the pause must not land on the screen the confirm has
+           just finished with. */
+        Game *signer = &games[session.turn];
+        bool  naming = ui.view == VIEW_PLAY && !ui.options && !ui.paused &&
+                       game_naming(signer);
+
         SDL_Event ev;
         while (SDL_PollEvent(&ev)) {
             input_event(&ev);
@@ -1106,6 +1176,14 @@ int main(int argc, char **argv)
 
             if (ev.type == SDL_QUIT) {
                 ui.running = false;
+            } else if (naming) {
+                if (ev.type == SDL_TEXTINPUT) {
+                    for (const char *p = ev.text.text; *p; ++p) {
+                        game_name_type(signer, *p);
+                    }
+                } else if (ev.type == SDL_KEYDOWN) {
+                    ui_name_key(&ui, signer, &ev.key);
+                }
             } else if (ev.type == SDL_KEYDOWN && !ev.key.repeat) {
                 switch (ev.key.keysym.sym) {
                 case SDLK_ESCAPE:      ui_back(&ui);            break;
@@ -1164,6 +1242,22 @@ int main(int argc, char **argv)
            through the very same handlers the keys do. */
         for (UiAction a = input_take_ui(); a != UI_NONE; a = input_take_ui()) {
             ui_awake(&ui, game);
+            if (naming) {
+                switch (a) {
+                case UI_UP:      game_name_cycle(signer, +1);  break;
+                case UI_DOWN:    game_name_cycle(signer, -1);  break;
+                case UI_LEFT:    game_name_move(signer, -1);   break;
+                case UI_RIGHT:   game_name_move(signer, +1);   break;
+                case UI_CONFIRM: game_name_commit(signer);     break;
+                case UI_BACK:    game_name_erase(signer);      break;
+                case UI_MENU:
+                    game_name_commit(signer);
+                    ui_back(&ui);
+                    break;
+                default:                                       break;
+                }
+                continue;
+            }
             switch (a) {
             case UI_UP:        ui_up(&ui);             break;
             case UI_DOWN:      ui_down(&ui);           break;
@@ -1309,6 +1403,9 @@ int main(int argc, char **argv)
         }
         gfx_end_frame(&g);
     }
+
+    /* A window closed in the middle of a name keeps what was typed. */
+    for (int i = 0; i < SEATS; ++i) game_name_commit(&games[i]);
 
     input_close();
     audio_shutdown();
