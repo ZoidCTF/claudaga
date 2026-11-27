@@ -57,8 +57,9 @@ written to `SDL_GetPrefPath`'s directory.
 The ten best scores are kept, and shown from HIGH SCORES on the menu. A game
 that makes the table asks for a name of up to eight characters on the results
 screen: type it, or on a controller pick each letter with up and down (hold to
-run through them) and move with left and right. Enter or A saves it; left alone
-for thirty seconds it saves itself, and the score is kept either way.
+run through them); A moves to the next letter and, from the eighth, saves.
+Enter or Start saves at once; left alone for thirty seconds it saves itself,
+and the score is kept either way.
 `--scorefile FILE` plays against another table, which is the way to try the
 entry without beating a real score.
 

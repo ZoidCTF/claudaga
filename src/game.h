@@ -183,6 +183,10 @@ void game_name_type(Game *g, char c);
 void game_name_erase(Game *g);
 void game_name_move(Game *g, int delta);
 void game_name_cycle(Game *g, int delta);
+
+/* A controller's button: on to the next slot, and from the last one the name
+   is finished - eight presses sign a name, as they would on a cabinet. */
+void game_name_next(Game *g);
 void game_name_commit(Game *g);
 
 /* Puts a game on the results screen part-way through signing a record, so

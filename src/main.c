@@ -1043,9 +1043,15 @@ static void nametest_step(NameTest *t, Ui *u, Game *g)
     }
     case 6:
         nt_check(t, g, "and letting go stops it", g->name[4] == t->was);
-        if (t->pad) SDL_JoystickSetVirtualButton(t->pad, SDL_CONTROLLER_BUTTON_START, 1);
+        if (t->pad) SDL_JoystickSetVirtualButton(t->pad, SDL_CONTROLLER_BUTTON_A, 1);
         break;
     case 7:
+        if (t->pad) SDL_JoystickSetVirtualButton(t->pad, SDL_CONTROLLER_BUTTON_A, 0);
+        nt_check(t, g, "A moves to the next letter and does not save",
+                 game_naming(g) && g->name_cur == 5);
+        if (t->pad) SDL_JoystickSetVirtualButton(t->pad, SDL_CONTROLLER_BUTTON_START, 1);
+        break;
+    case 8:
         if (t->pad) SDL_JoystickSetVirtualButton(t->pad, SDL_CONTROLLER_BUTTON_START, 0);
         nt_check(t, g, "Start saves the name and does not pause",
                  !game_naming(g) && g->name[4] == t->was && !u->paused);
@@ -1056,7 +1062,7 @@ static void nametest_step(NameTest *t, Ui *u, Game *g)
         nt_text("x");
         nt_key(SDLK_ESCAPE);
         break;
-    case 8:
+    case 9:
         nt_check(t, g, "Esc keeps what was typed and goes to the title",
                  !game_naming(g) && !strcmp(g->name, "ZOIDX   ") &&
                  u->view == VIEW_TITLE);
@@ -1066,13 +1072,13 @@ static void nametest_step(NameTest *t, Ui *u, Game *g)
         nt_key(SDLK_DOWN);
         nt_key(SDLK_RETURN);
         break;
-    case 9:
+    case 10:
         nt_check(t, g, "the menu opens the score table, to stay",
                  u->scores && u->scores_auto == 0 && u->view == VIEW_TITLE);
         nt_key(SDLK_DOWN);
         nt_key(SDLK_ESCAPE);
         break;
-    case 10:
+    case 11:
         nt_check(t, g, "Esc closes it and the menu has not moved",
                  !u->scores && u->view == VIEW_TITLE && u->running &&
                  u->menu_sel == MENU_SCORES);
@@ -1486,7 +1492,11 @@ int main(int argc, char **argv)
                 case UI_DOWN:    game_name_cycle(signer, -1);  break;
                 case UI_LEFT:    game_name_move(signer, -1);   break;
                 case UI_RIGHT:   game_name_move(signer, +1);   break;
-                case UI_CONFIRM: game_name_commit(signer);     break;
+                /* A is confirm and Start is confirm then pause, so the
+                   pause is what tells Start apart: A moves along the name,
+                   Start finishes it wherever the cursor is. */
+                case UI_CONFIRM: game_name_next(signer);       break;
+                case UI_PAUSE:   game_name_commit(signer);     break;
                 case UI_BACK:    game_name_erase(signer);      break;
                 case UI_MENU:
                     game_name_commit(signer);

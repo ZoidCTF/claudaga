@@ -885,7 +885,7 @@ static void draw_results(Gfx *gfx, const Game *g)
     }
     if (g->naming) {
         const char *k1 = "TYPE IT, OR PICK WITH UP AND DOWN";
-        const char *k2 = "ENTER OR A TO SAVE";
+        const char *k2 = "A NEXT   ENTER OR START TO SAVE";
         font_draw(gfx, (GAME_W - font_width(k1)) / 2, y + 118, DIM, k1);
         font_draw(gfx, (GAME_W - font_width(k2)) / 2, y + 130, DIM, k2);
     }
@@ -973,6 +973,13 @@ static void name_commit(Game *g)
 void game_name_commit(Game *g)
 {
     if (name_touch(g)) name_commit(g);
+}
+
+void game_name_next(Game *g)
+{
+    if (!name_touch(g)) return;
+    if (g->name_cur >= HISCORE_NAME_LEN - 1) name_commit(g);
+    else                                     ++g->name_cur;
 }
 
 void game_name_preview(Game *g)
@@ -1309,6 +1316,14 @@ int game_score_selftest(void)
     game_restart(&b);
     score_check("a restart clears the record flag and the entry",
                 !b.record && b.entry_id == 0 && !game_naming(&b));
+
+    /* The preview starts on the fifth slot, so three presses reach the last. */
+    game_name_preview(&b);
+    for (int i = 0; i < 3; ++i) game_name_next(&b);
+    bool still = game_naming(&b) && b.name_cur == HISCORE_NAME_LEN - 1;
+    game_name_next(&b);
+    score_check("the button steps along the name and ends it from the last slot",
+                still && !game_naming(&b));
 
     remove(path);
     printf("%d failure(s)\n", s_score_bad);
