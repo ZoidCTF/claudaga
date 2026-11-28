@@ -136,10 +136,11 @@ static bool parse_file(const char *path, Tuning *out, char *err, size_t errn)
         }
 
         char  *end;
-        double v = strtod(p, &end);
-        if (end != p && k->is_float && (*end == 'f' || *end == 'F')) ++end;
+        double v    = strtod(p, &end);
+        bool   none = end == p;
+        if (!none && k->is_float && (*end == 'f' || *end == 'F')) ++end;
         while (isspace((unsigned char)*end)) ++end;
-        if (end == p || *end) {
+        if (none || *end) {
             snprintf(err, errn, "LINE %d: %s IS NOT A NUMBER", lineno, k->name);
             ok = false;
         } else if (!k->is_float && v != (double)(long long)v) {
